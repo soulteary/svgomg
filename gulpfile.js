@@ -1,7 +1,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const process = require('process');
-const sirv = require('sirv-cli');
+const { spawn } = require('node:child_process');
 const { version: SVGO_VERSION } = require('svgo/package.json');
 const sass = require('sass');
 const CleanCSS = require('clean-css');
@@ -15,7 +15,7 @@ const rollup = require('rollup');
 const { nodeResolve: rollupResolve } = require('@rollup/plugin-node-resolve');
 const rollupCommon = require('@rollup/plugin-commonjs');
 const rollupReplace = require('@rollup/plugin-replace');
-const { terser: rollupTerser } = require('rollup-plugin-terser');
+const rollupTerser = require('@rollup/plugin-terser');
 
 const IS_DEV_TASK =
   process.argv.includes('dev') || process.argv.includes('--dev');
@@ -53,9 +53,10 @@ const buildConfig = {
     sortClassName: true,
   },
   sass: {
-    outputStyle: IS_DEV_TASK ? 'expanded' : 'compressed',
+    style: IS_DEV_TASK ? 'expanded' : 'compressed',
   },
   terser: {
+    maxWorkers: 1,
     mangle: true,
     compress: {
       passes: 2,
@@ -77,14 +78,17 @@ const minifyCss = vinylMap((buffer) => {
 
 function copy() {
   return gulp
-    .src([
-      'src/{.well-known,imgs,test-svgs,fonts}/**',
-      // Exclude the test-svgs files except for `car-lite.svg`
-      // which is used in the demo
-      '!src/test-svgs/!(car-lite.svg)',
-      '!src/imgs/maskable.svg',
-      'src/*.json',
-    ])
+    .src(
+      [
+        'src/{.well-known,imgs,test-svgs,fonts}/**',
+        // Exclude the test-svgs files except for `car-lite.svg`
+        // which is used in the demo
+        '!src/test-svgs/!(car-lite.svg)',
+        '!src/imgs/maskable.svg',
+        'src/*.json',
+      ],
+      { encoding: false },
+    )
     .pipe(gulp.dest('build'));
 }
 
@@ -189,12 +193,17 @@ function watch() {
 }
 
 function serve() {
-  sirv('build', {
-    host: 'localhost',
-    port: 8080,
-    dev: true,
-    clear: false,
-  });
+  const cli = path.join(
+    path.dirname(require.resolve('sirv-cli/package.json')),
+    'bin.js',
+  );
+  return spawn(
+    process.execPath,
+    [cli, 'build', '--port', '8080', '--dev', '--no-clear'],
+    {
+      stdio: 'inherit',
+    },
+  );
 }
 
 exports.clean = clean;
